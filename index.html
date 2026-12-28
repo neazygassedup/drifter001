@@ -17,6 +17,7 @@ button{font:800 22px system-ui;padding:12px 40px;border:0;border-radius:8px;back
 .pad{position:fixed;bottom:max(18px,env(safe-area-inset-bottom));width:96px;height:96px;border-radius:50%;border:3px solid #fff;background:rgba(38,50,74,.45);display:flex;align-items:center;justify-content:center;font:800 20px system-ui;pointer-events:none}
 #brake{left:max(24px,env(safe-area-inset-left))}#gas{right:max(24px,env(safe-area-inset-right))}
 .pad.on{background:#ffe14d;color:#26324a}
+#reset{position:fixed;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);font-size:16px;padding:8px 20px}
 .hide{display:none!important}
 #rotate{display:none;z-index:5;background:#26324a;font-size:24px}
 @media (orientation:portrait){#rotate{display:flex}}
@@ -25,6 +26,7 @@ button{font:800 22px system-ui;padding:12px 40px;border:0;border-radius:8px;back
 <body>
 <div id="hud"><div id="score">0</div><div id="time">60</div></div>
 <div id="combo"></div>
+<button id="reset">Reset</button>
 <div id="brake" class="pad">Brake</div><div id="gas" class="pad">Gas</div>
 <div id="start" class="screen">
   <h1>Tilt Drift</h1>
@@ -188,6 +190,7 @@ $('go').onclick=()=>{
   }
 };
 $('again').onclick=play;
+$('reset').addEventListener('pointerdown',()=>{if(state==='play')play();});
 function finish(){
   bank();state='over';
   const record=score>best;
