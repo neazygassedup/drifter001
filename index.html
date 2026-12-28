@@ -23,7 +23,8 @@ button{font:800 22px system-ui;padding:12px 40px;border:0;border-radius:8px;back
 #stick{position:fixed;left:max(36px,env(safe-area-inset-left));top:calc(100% - 160px);width:130px;height:130px;border-radius:50%;border:3px solid #fff;background:rgba(38,50,74,.35);display:flex;align-items:center;justify-content:center;pointer-events:none}
 #knob{width:56px;height:56px;border-radius:50%;background:#ffe14d}
 .pad.on{background:#ffe14d;color:#26324a}
-#reset{position:fixed;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);font-size:16px;padding:8px 20px}
+#tools{position:fixed;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;gap:10px;white-space:nowrap}
+#tools button{font-size:15px;padding:8px 14px}
 .hide{display:none!important}
 #rotate{display:none;z-index:5;background:#26324a;font-size:24px}
 @media (orientation:portrait){#rotate{display:flex}}
@@ -32,7 +33,7 @@ button{font:800 22px system-ui;padding:12px 40px;border:0;border-radius:8px;back
 <body>
 <div id="hud"><div id="score">0</div><div id="time">60</div></div>
 <div id="combo"></div>
-<button id="reset">Reset</button>
+<div id="tools"><button id="reset">Restart race</button><button id="unstick">Car to road</button></div>
 <div id="stick"><div id="knob"></div></div>
 <div id="brake" class="pad">Brake</div><div id="gas" class="pad">Gas</div>
 <div id="start" class="screen">
@@ -214,6 +215,18 @@ function goFullscreen(){
 }
 if(/iPhone|iPod/.test(navigator.userAgent)&&!navigator.standalone)$('a2hs').classList.remove('hide');
 $('go').onclick=()=>{goFullscreen();play();};
+/* Put the car on the middle of the road, right where it is now. Score and timer keep running */
+function unstick(){
+  if(state!=='play')return;
+  let bi=0,bd=1e9;
+  for(let i=0;i<N;i++){const d=pts[i].distanceToSquared(car.position);if(d<bd){bd=d;bi=i;}}
+  const t=pts[(bi+3)%N].clone().sub(pts[bi]);
+  heading=Math.atan2(t.x,t.z);car.position.copy(pts[bi]);car.rotation.y=heading;
+  speedV.set(0,0,0);yaw=slide=angle=spin=pending=driftT=grace=msgT=0;drifting=false;last=[null,null];
+  camDir.set(Math.sin(heading),0,Math.cos(heading));
+  camera.position.copy(car.position).addScaledVector(camDir,-13).setY(7);
+}
+$('unstick').addEventListener('pointerdown',unstick);
 $('again').onclick=()=>{goFullscreen();play();};
 $('reset').addEventListener('pointerup',goFullscreen);
 $('reset').addEventListener('pointerdown',()=>{if(state==='play')play();});
