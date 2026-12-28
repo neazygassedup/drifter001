@@ -17,7 +17,10 @@ canvas{display:block}
 h1{font-size:44px;font-style:italic}
 button{font:800 22px system-ui;padding:12px 40px;border:0;border-radius:8px;background:#ffe14d;color:#26324a;touch-action:manipulation}
 .pad{position:fixed;bottom:max(18px,env(safe-area-inset-bottom));width:96px;height:96px;border-radius:50%;border:3px solid #fff;background:rgba(38,50,74,.45);display:flex;align-items:center;justify-content:center;font:800 20px system-ui;pointer-events:none}
-#brake{left:max(24px,env(safe-area-inset-left))}#gas{right:max(24px,env(safe-area-inset-right))}
+#gas{right:max(24px,env(safe-area-inset-right))}
+#brake{right:calc(max(24px,env(safe-area-inset-right)) + 112px);bottom:calc(max(18px,env(safe-area-inset-bottom)) + 48px);width:82px;height:82px;font-size:17px}
+#stick{position:fixed;left:max(36px,env(safe-area-inset-left));top:calc(100% - 160px);width:130px;height:130px;border-radius:50%;border:3px solid #fff;background:rgba(38,50,74,.35);display:flex;align-items:center;justify-content:center;pointer-events:none}
+#knob{width:56px;height:56px;border-radius:50%;background:#ffe14d}
 .pad.on{background:#ffe14d;color:#26324a}
 #reset{position:fixed;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);font-size:16px;padding:8px 20px}
 .hide{display:none!important}
@@ -29,10 +32,11 @@ button{font:800 22px system-ui;padding:12px 40px;border:0;border-radius:8px;back
 <div id="hud"><div id="score">0</div><div id="time">60</div></div>
 <div id="combo"></div>
 <button id="reset">Reset</button>
+<div id="stick"><div id="knob"></div></div>
 <div id="brake" class="pad">Brake</div><div id="gas" class="pad">Gas</div>
 <div id="start" class="screen">
   <h1>Tilt Drift</h1>
-  <p>Right thumb: gas. Left thumb: brake. Tilt to steer.<br>Turn hard at speed to drift, then countersteer and feather the gas to hold it.</p>
+  <p>Left thumb: steer with the joystick. Right thumb: gas and brake.<br>Turn hard at speed to drift, then countersteer to hold it.</p>
   <p id="a2hs" class="hide">For full screen on iPhone: tap Share, then “Add to Home Screen”, and open the game from that icon.</p>
   <button id="go">Start race</button>
 </div>
@@ -128,45 +132,46 @@ const puffs=Array.from({length:60},()=>{
 let puffI=0;
 function puff(p,size){const m=puffs[puffI++%60];m.position.copy(p).setY(.5);m.life=.7;m.size=size;m.visible=true;}
 
-/* Input: left half = brake, right half = gas; tilt (or dragging the gas thumb) steers */
+/* Input: left thumb = joystick, right thumb = gas or brake. Each finger is tracked on its own */
 const thumbs=new Map(),keys={};
-let tilt=0,hasTilt=false;
 addEventListener('keydown',e=>keys[e.code]=true);
 addEventListener('keyup',e=>keys[e.code]=false);
 const canvas=renderer.domElement;
-canvas.addEventListener('pointerdown',e=>thumbs.set(e.pointerId,{gas:e.clientX>=innerWidth/2,x0:e.clientX,x:e.clientX}));
-addEventListener('pointermove',e=>{const t=thumbs.get(e.pointerId);if(t)t.x=e.clientX;});
+canvas.addEventListener('pointerdown',e=>{
+  const left=e.clientX<innerWidth/2;
+  thumbs.set(e.pointerId,{left,x0:e.clientX,y0:e.clientY,x:e.clientX,y:e.clientY});
+});
+addEventListener('pointermove',e=>{const t=thumbs.get(e.pointerId);if(t){t.x=e.clientX;t.y=e.clientY;}});
 for(const n of ['pointerup','pointercancel'])addEventListener(n,e=>thumbs.delete(e.pointerId));
 addEventListener('blur',()=>thumbs.clear());
 for(const t of ['touchmove','gesturestart','dblclick','contextmenu'])document.addEventListener(t,e=>e.preventDefault(),{passive:false});
 canvas.addEventListener('touchstart',e=>e.preventDefault(),{passive:false});
+
+const centre=id=>{const b=$(id).getBoundingClientRect();return [b.left+b.width/2,b.top+b.height/2];};
 function input(){
-  let gas=!!(keys.ArrowUp||keys.Space),brake=!!keys.ArrowDown,drag=0;
+  let gas=!!(keys.ArrowUp||keys.Space),brake=!!keys.ArrowDown,steer=0,stick=null;
+  const g=centre('gas'),b=centre('brake');
   for(const t of thumbs.values()){
-    if(t.gas){gas=true;drag=clamp((t.x-t.x0)/70,-1,1);}else brake=true;
+    if(t.left){
+      stick=t;
+      const x=clamp((t.x-t.x0)/55,-1,1);
+      steer=Math.abs(x)<.08?0:x;
+    }else if(Math.hypot(t.x-g[0],t.y-g[1])<=Math.hypot(t.x-b[0],t.y-b[1]))gas=true; // nearest button, so thumbs can slide
+    else brake=true;
   }
-  let steer=hasTilt?tilt:drag;
   if(keys.ArrowLeft)steer=-1;if(keys.ArrowRight)steer=1;
+  const base=$('stick').style;
+  base.left=stick?stick.x0-65+'px':'';base.top=stick?stick.y0-65+'px':'';
+  $('knob').style.transform=`translateX(${steer*45}px)`;
   $('brake').classList.toggle('on',brake);$('gas').classList.toggle('on',gas);
   return {gas,brake,target:steer};
-}
-
-function onTilt(e){
-  if(e.beta===null||e.gamma===null)return;
-  const r=Math.PI/180,b=e.beta*r,g=e.gamma*r;
-  const gx=Math.cos(b)*Math.sin(g),gy=-Math.sin(b);
-  const a=typeof window.orientation==='number'?window.orientation:(screen.orientation?screen.orientation.angle:0);
-  const right=a===90?-gy:(a===-90||a===270)?gy:gx; // gravity along screen's right edge
-  const roll=Math.asin(clamp(right,-1,1))/r;
-  tilt=Math.abs(roll)<2?0:clamp(roll/28,-1,1);
-  hasTilt=true;
 }
 
 /* Game state */
 let state='menu',time,score,pending,driftT,grace,speedV=new V(),heading,steer=0,throttle=0,yaw=0,slide=0,angle=0,drifting=false,spin=0,liftT=0,lifted=0,camDir=new V(0,0,1),msg='',msgT=0,best=0;
 try{best=+localStorage.getItem('tiltDriftBest')||0;}catch(e){}
 function reset(){
-  steer=throttle=yaw=slide=angle=spin=liftT=lifted=0;drifting=false;thumbs.clear();time=60;score=pending=driftT=grace=msgT=0;speedV.set(0,0,0);
+  steer=throttle=yaw=slide=angle=spin=liftT=lifted=0;drifting=false;time=60;score=pending=driftT=grace=msgT=0;speedV.set(0,0,0);
   car.position.copy(pts[4]);
   const t=pts[8].clone().sub(pts[4]);heading=Math.atan2(t.x,t.z);
   skPos.fill(0);skGeo.attributes.position.needsUpdate=true;last=[null,null];
@@ -187,18 +192,7 @@ function goFullscreen(){
   try{const p=req.call(el,{navigationUI:'hide'});if(p)p.then(lock).catch(()=>{});}catch(e){}
 }
 if(/iPhone|iPod/.test(navigator.userAgent)&&!navigator.standalone)$('a2hs').classList.remove('hide');
-$('go').onclick=()=>{
-  const D=window.DeviceOrientationEvent;
-  if(D&&D.requestPermission){
-    const asked=D.requestPermission();
-    goFullscreen();
-    asked.then(r=>{if(r==='granted')addEventListener('deviceorientation',onTilt);}).catch(()=>{}).then(play);
-  }else{
-    addEventListener('deviceorientation',onTilt);
-    goFullscreen();
-    play();
-  }
-};
+$('go').onclick=()=>{goFullscreen();play();};
 $('again').onclick=()=>{goFullscreen();play();};
 $('reset').addEventListener('pointerup',goFullscreen);
 $('reset').addEventListener('pointerdown',()=>{if(state==='play')play();});
