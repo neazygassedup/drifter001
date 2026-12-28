@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Tilt Drift</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
@@ -31,6 +33,7 @@ button{font:800 22px system-ui;padding:12px 40px;border:0;border-radius:8px;back
 <div id="start" class="screen">
   <h1>Tilt Drift</h1>
   <p>Right thumb: gas. Left thumb: brake. Tilt to steer.<br>Turn hard at speed to drift, then countersteer and feather the gas to hold it.</p>
+  <p id="a2hs" class="hide">For full screen on iPhone: tap Share, then “Add to Home Screen”, and open the game from that icon.</p>
   <button id="go">Start race</button>
 </div>
 <div id="end" class="screen hide">
@@ -177,19 +180,27 @@ function bank(){
   pending=driftT=grace=0;
 }
 function play(){reset();state='play';$('start').classList.add('hide');$('end').classList.add('hide');}
+function goFullscreen(){
+  const el=document.documentElement,req=el.requestFullscreen||el.webkitRequestFullscreen;
+  if(!req||document.fullscreenElement||document.webkitFullscreenElement)return;
+  const lock=()=>{if(screen.orientation&&screen.orientation.lock)screen.orientation.lock('landscape').catch(()=>{});};
+  try{const p=req.call(el,{navigationUI:'hide'});if(p)p.then(lock).catch(()=>{});}catch(e){}
+}
+if(/iPhone|iPod/.test(navigator.userAgent)&&!navigator.standalone)$('a2hs').classList.remove('hide');
 $('go').onclick=()=>{
   const D=window.DeviceOrientationEvent;
   if(D&&D.requestPermission){
-    D.requestPermission().then(r=>{if(r==='granted')addEventListener('deviceorientation',onTilt);}).catch(()=>{}).then(play);
+    const asked=D.requestPermission();
+    goFullscreen();
+    asked.then(r=>{if(r==='granted')addEventListener('deviceorientation',onTilt);}).catch(()=>{}).then(play);
   }else{
     addEventListener('deviceorientation',onTilt);
-    const el=document.documentElement;
-    if(el.requestFullscreen&&matchMedia('(pointer:coarse)').matches)
-      el.requestFullscreen().then(()=>screen.orientation.lock('landscape')).catch(()=>{});
+    goFullscreen();
     play();
   }
 };
-$('again').onclick=play;
+$('again').onclick=()=>{goFullscreen();play();};
+$('reset').addEventListener('pointerup',goFullscreen);
 $('reset').addEventListener('pointerdown',()=>{if(state==='play')play();});
 function finish(){
   bank();state='over';
