@@ -150,11 +150,12 @@ function input(){
 }
 
 /* Game state */
+const was=new V(),now3=new V();let wasH=0;
 let state='menu',time,score,pending,driftT,grace,speedV=new V(),heading,steer=0,throttle=0,yaw=0,slide=0,angle=0,drifting=false,spin=0,liftT=0,lifted=0,lockT=0,driftDir=1,camDir=new V(0,0,1),msg='',msgT=0,best=0;
 try{best=+localStorage.getItem('tiltDriftBest')||0;}catch(e){}
 function reset(){
   steer=throttle=yaw=slide=angle=spin=liftT=lifted=lockT=0;driftDir=1;drifting=false;time=60;score=pending=driftT=grace=msgT=0;speedV.set(0,0,0);
-  car.position.set(0,0,0);
+  car.position.set(0,0,0);was.set(0,0,0);wasH=0;
   heading=0;car.rotation.y=0;
   skPos.fill(0);skGeo.attributes.position.needsUpdate=true;last=[null,null];
   puffs.forEach(m=>{m.life=0;m.visible=false;});
@@ -199,7 +200,7 @@ function step(dt){
   const {gas,brake,target}=input();
   const ease=(Math.abs(target)>Math.abs(steer)?5:7)*dt;
   steer+=clamp(target-steer,-ease,ease);
-  throttle+=clamp((gas?1:0)-throttle,-5*dt,6*dt);
+  throttle+=clamp((gas?1:0)-throttle,-2*dt,3.5*dt);
 
   // Split velocity into forward and sideways parts
   const f=new V(Math.sin(heading),0,Math.cos(heading)),r=new V(-f.z,0,f.x); // r = car's right
@@ -244,9 +245,10 @@ function step(dt){
   heading-=yaw*dt;
 
   // Engine and brakes act along the nose
-  if(gas&&spin<=0)vf+=24*dt;
+  if(gas&&spin<=0)vf+=24*(.55+.45*throttle)*dt; // no push at all once you lift
   const before=Math.hypot(vf,vs);
-  let next=before*Math.exp(-(.55+(spin>0?2.4:0)+.22*Math.sin(Math.min(a,1.5)))*dt);
+  let next=before*Math.exp(-((gas?.55:.07)+(spin>0?2.4:0)+(gas?.22:.1)*Math.sin(Math.min(a,1.5)))*dt);
+  if(!gas)next=Math.max(0,next-3*dt);        // engine brake
   if(brake)next=Math.max(0,next-30*dt);
 
   // Grip removes sideways speed and hands most of it back along the nose
@@ -277,16 +279,22 @@ function frame(now){
   requestAnimationFrame(frame);
   const dt=Math.min((now-prev)/1000,.05);prev=now;
   if(state==='play'&&innerWidth>innerHeight){
-    acc+=dt;while(acc>=1/60&&state==='play'){step(1/60);acc-=1/60;}
+    acc+=dt;while(acc>=1/60&&state==='play'){was.copy(car.position);wasH=heading;step(1/60);acc-=1/60;}
+  }
+  now3.copy(car.position);
+  if(state==='play'){
+    const t=clamp(acc*60,0,1);
+    car.position.lerpVectors(was,now3,t);
+    car.rotation.y=wasH+Math.atan2(Math.sin(heading-wasH),Math.cos(heading-wasH))*t;
   }
   for(const m of puffs)if(m.life>0){
     m.life-=dt;m.position.y+=dt*1.5;m.scale.setScalar((2.4-m.life*2)*m.size);
     m.material.opacity=Math.max(0,m.life);m.visible=m.life>0;
   }
   const look=new V(Math.sin(heading),0,Math.cos(heading));
-  if(speedV.length()>5)look.lerp(speedV.clone().normalize(),.85);
+  look.lerp(speedV.clone().normalize(),.85*clamp((speedV.length()-3)/10,0,1));
   camDir.lerp(look.normalize(),1-Math.exp(-4*dt)).normalize();
-  camera.position.lerp(car.position.clone().addScaledVector(camDir,-13).setY(7),1-Math.exp(-8*dt));
+  camera.position.copy(car.position).addScaledVector(camDir,-13).setY(7);
   camera.lookAt(car.position.clone().addScaledVector(camDir,6));
   lot.position.set(Math.round(car.position.x/TILE)*TILE,0,Math.round(car.position.z/TILE)*TILE);
   msgT-=dt;
@@ -294,6 +302,7 @@ function frame(now){
   $('time').textContent=Math.ceil(time);
   $('combo').textContent=state!=='play'?'':pending>0?Math.round(pending)+' × '+mult():msgT>0?msg:'';
   renderer.render(scene,camera);
+  car.position.copy(now3);
 }
 reset();requestAnimationFrame(frame);
 </script>
