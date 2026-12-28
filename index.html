@@ -57,8 +57,8 @@ const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-per
 renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));
 document.body.prepend(renderer.domElement);
 const scene=new THREE.Scene();
-scene.background=new THREE.Color(0x8fd0e8);
-scene.fog=new THREE.Fog(0x8fd0e8,90,240);
+scene.background=new THREE.Color(0xb9c9d6);
+scene.fog=new THREE.Fog(0xb9c9d6,90,240);
 const camera=new THREE.PerspectiveCamera(62,1,.5,400);
 scene.add(new THREE.HemisphereLight(0xffffff,0x8a6a4a,.85));
 const sun=new THREE.DirectionalLight(0xffffff,.55);sun.position.set(30,60,10);scene.add(sun);
@@ -66,10 +66,11 @@ function resize(){renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWi
 addEventListener('resize',resize);addEventListener('orientationchange',()=>setTimeout(resize,300));resize();
 const mat=c=>new THREE.MeshLambertMaterial({color:c,flatShading:true});
 
-/* Track */
-const HALF=10,N=360;
-const curve=new THREE.CatmullRomCurve3([[0,-70],[65,-70],[105,-35],[95,20],[50,35],[35,75],[-20,92],[-80,70],[-100,10],[-85,-50],[-45,-70]].map(p=>new V(p[0],0,p[1])),true,'centripetal');
+/* Track: touge-style mountain pass */
+const HALF=8.5,N=600;
+const curve=new THREE.CatmullRomCurve3([[-90,-100],[0,-108],[90,-100],[126,-94],[146,-70],[126,-48],[65,-48],[32,-38],[21,-20],[38,-3],[80,4],[125,20],[137,60],[108,90],[65,82],[35,48],[0,40],[-22,68],[-52,103],[-98,102],[-122,72],[-92,42],[-64,22],[-61,1],[-82,-17],[-125,-35],[-132,-78]].map(p=>new V(p[0],0,p[1])),true,'centripetal');
 const pts=curve.getSpacedPoints(N).slice(0,N);
+for(let k=0;k<50;k++){const o=pts.map(p=>p.clone());pts.forEach((p,i)=>p.multiplyScalar(2).add(o[(i+1)%N]).add(o[(i+N-1)%N]).multiplyScalar(.25));} // round off the hairpins
 const side=pts.map((p,i)=>{const t=pts[(i+1)%N].clone().sub(pts[(i+N-1)%N]).normalize();return new V(t.z,0,-t.x);});
 const edge=(i,o,y)=>pts[i%N].clone().addScaledVector(side[i%N],o).setY(y);
 function strip(o1,y1,o2,y2,colorAt){
@@ -83,18 +84,37 @@ function strip(o1,y1,o2,y2,colorAt){
   g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
   scene.add(new THREE.Mesh(g,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide})));
 }
-strip(-HALF,0,HALF,0,i=>i<3?0xffffff:0x454a57);
-for(const s of [-HALF,HALF]) strip(s,0,s,1.4,i=>(i>>2)%2?0xf25f4c:0xfff4e0);
-const ground=new THREE.Mesh(new THREE.PlaneGeometry(600,600),mat(0xd9a066));
+strip(-HALF,0,HALF,0,i=>i<4?0xffffff:0x3d424c);
+strip(-.18,.02,.18,.02,i=>i%6<3?0xf2c14e:0x3d424c);              // centre line
+for(const s of [-HALF,HALF]){
+  strip(s,.02,s*.93,.02,()=>0xdfe3e6);                             // shoulder line
+  strip(s,0,s,.6,()=>0x59606b);
+  strip(s,.6,s,1.3,i=>(i>>2)%5?0xd8dde2:0xf25f4c);                 // guardrail
+}
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(700,700),mat(0x3d5c3a));
 ground.rotation.x=-Math.PI/2;ground.position.y=-.08;scene.add(ground);
 
-/* Cacti and rocks, placed away from the road */
-const cactus=new THREE.CylinderGeometry(.8,1,6,6),rock=new THREE.DodecahedronGeometry(2.4,0),green=mat(0x3f8f63),brown=mat(0xa8674a);
-for(let n=0,tries=0;n<90&&tries<999;tries++){
-  const p=new V(Math.random()*280-140,0,Math.random()*260-120);
-  if(pts.some(q=>q.distanceTo(p)<HALF+5))continue;
-  const m=n%3?new THREE.Mesh(cactus,green):new THREE.Mesh(rock,brown);
-  m.position.copy(p).setY(n%3?3:1);m.rotation.y=n;scene.add(m);n++;
+/* Forest (instanced, so it stays fast on phones) and mountains */
+const TREES=320,dummy=new THREE.Object3D();
+const forest=(geo,color)=>{const m=new THREE.InstancedMesh(geo,mat(color),TREES);m.frustumCulled=false;scene.add(m);return m;};
+const trunks=forest(new THREE.CylinderGeometry(.35,.5,2,5),0x6b4a32),crowns=forest(new THREE.ConeGeometry(2.3,6.5,6),0x2f6b47);
+const groves=[[55,-75],[-40,-65],[-20,0],[75,45],[-55,65],[165,-20],[-165,20],[10,130],[0,-140],[90,-18]];
+let planted=0;
+for(let tries=0;planted<TREES&&tries<5000;tries++){
+  const c=groves[tries%groves.length],spread=14+Math.random()*26,an=Math.random()*6.283;
+  const p=new V(c[0]+Math.cos(an)*spread*Math.random()*1.6,0,c[1]+Math.sin(an)*spread*Math.random()*1.6);
+  if(pts.some(q=>q.distanceTo(p)<HALF+4))continue;
+  const h=.7+Math.random()*.6;
+  for(const [m,y] of [[trunks,1],[crowns,4.6]]){
+    dummy.position.set(p.x,y*h,p.z);dummy.scale.setScalar(h);dummy.updateMatrix();m.setMatrixAt(planted,dummy.matrix);
+  }
+  planted++;
+}
+trunks.count=crowns.count=planted;
+const peak=new THREE.ConeGeometry(55,60,7),rockMat=mat(0x56677a);
+for(let n=0;n<14;n++){
+  const an=n/14*6.283,m=new THREE.Mesh(peak,rockMat);
+  m.position.set(Math.cos(an)*250,24,Math.sin(an)*225);m.scale.setScalar(.8+(n%3)*.25);m.rotation.y=n;scene.add(m);
 }
 
 /* Car */
