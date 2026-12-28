@@ -33,12 +33,12 @@ button{font:800 22px system-ui;padding:12px 40px;border:0;border-radius:8px;back
 <body>
 <div id="hud"><div id="score">0</div><div id="time">60</div></div>
 <div id="combo"></div>
-<div id="tools"><button id="reset">Restart race</button><button id="unstick">Car to road</button></div>
+<div id="tools"><button id="reset">Restart race</button></div>
 <div id="stick"><div id="knob"></div></div>
 <div id="brake" class="pad">Brake</div><div id="gas" class="pad">Gas</div>
 <div id="start" class="screen">
   <h1>Drifter</h1>
-  <p>Left thumb: steer with the joystick. Right thumb: gas and brake.<br>Turn hard at speed to drift, then countersteer to hold it.</p>
+  <p>Left thumb: steer with the joystick. Right thumb: gas and brake.<br>Hold full lock at speed to drift, then countersteer to set the angle.</p>
   <p id="a2hs" class="hide">For full screen on iPhone: tap Share, then “Add to Home Screen”, and open the game from that icon.</p>
   <button id="go">Start race</button>
 </div>
@@ -67,55 +67,15 @@ function resize(){renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWi
 addEventListener('resize',resize);addEventListener('orientationchange',()=>setTimeout(resize,300));resize();
 const mat=c=>new THREE.MeshLambertMaterial({color:c,flatShading:true});
 
-/* Track: touge-style mountain pass */
-const HALF=8.5,N=600;
-const curve=new THREE.CatmullRomCurve3([[-90,-100],[0,-108],[90,-100],[126,-94],[146,-70],[126,-48],[65,-48],[32,-38],[21,-20],[38,-3],[80,4],[125,20],[137,60],[108,90],[65,82],[35,48],[0,40],[-22,68],[-52,103],[-98,102],[-122,72],[-92,42],[-64,22],[-61,1],[-82,-17],[-125,-35],[-132,-78]].map(p=>new V(p[0],0,p[1])),true,'centripetal');
-const pts=curve.getSpacedPoints(N).slice(0,N);
-for(let k=0;k<50;k++){const o=pts.map(p=>p.clone());pts.forEach((p,i)=>p.multiplyScalar(2).add(o[(i+1)%N]).add(o[(i+N-1)%N]).multiplyScalar(.25));} // round off the hairpins
-const side=pts.map((p,i)=>{const t=pts[(i+1)%N].clone().sub(pts[(i+N-1)%N]).normalize();return new V(t.z,0,-t.x);});
-const edge=(i,o,y)=>pts[i%N].clone().addScaledVector(side[i%N],o).setY(y);
-function strip(o1,y1,o2,y2,colorAt){
-  const pos=[],col=[];
-  for(let i=0;i<N;i++){
-    const a=edge(i,o1,y1),b=edge(i,o2,y2),c=edge(i+1,o1,y1),d=edge(i+1,o2,y2),k=new THREE.Color(colorAt(i));
-    for(const v of [a,b,c,b,d,c]){pos.push(v.x,v.y,v.z);col.push(k.r,k.g,k.b);}
-  }
-  const g=new THREE.BufferGeometry();
-  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
-  g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
-  scene.add(new THREE.Mesh(g,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide})));
-}
-strip(-HALF,0,HALF,0,i=>i<4?0xffffff:0x3d424c);
-strip(-.18,.02,.18,.02,i=>i%6<3?0xf2c14e:0x3d424c);              // centre line
-for(const s of [-HALF,HALF]){
-  strip(s,.02,s*.93,.02,()=>0xdfe3e6);                             // shoulder line
-  strip(s,0,s,.6,()=>0x59606b);
-  strip(s,.6,s,1.3,i=>(i>>2)%5?0xd8dde2:0xf25f4c);                 // guardrail
-}
-const ground=new THREE.Mesh(new THREE.PlaneGeometry(700,700),mat(0x3d5c3a));
-ground.rotation.x=-Math.PI/2;ground.position.y=-.08;scene.add(ground);
-
-/* Forest (instanced, so it stays fast on phones) and mountains */
-const TREES=320,dummy=new THREE.Object3D();
-const forest=(geo,color)=>{const m=new THREE.InstancedMesh(geo,mat(color),TREES);m.frustumCulled=false;scene.add(m);return m;};
-const trunks=forest(new THREE.CylinderGeometry(.35,.5,2,5),0x6b4a32),crowns=forest(new THREE.ConeGeometry(2.3,6.5,6),0x2f6b47);
-const groves=[[55,-75],[-40,-65],[-20,0],[75,45],[-55,65],[165,-20],[-165,20],[10,130],[0,-140],[90,-18]];
-let planted=0;
-for(let tries=0;planted<TREES&&tries<5000;tries++){
-  const c=groves[tries%groves.length],spread=14+Math.random()*26,an=Math.random()*6.283;
-  const p=new V(c[0]+Math.cos(an)*spread*Math.random()*1.6,0,c[1]+Math.sin(an)*spread*Math.random()*1.6);
-  if(pts.some(q=>q.distanceTo(p)<HALF+4))continue;
-  const h=.7+Math.random()*.6;
-  for(const [m,y] of [[trunks,1],[crowns,4.6]]){
-    dummy.position.set(p.x,y*h,p.z);dummy.scale.setScalar(h);dummy.updateMatrix();m.setMatrixAt(planted,dummy.matrix);
-  }
-  planted++;
-}
-trunks.count=crowns.count=planted;
-const peak=new THREE.ConeGeometry(55,60,7),rockMat=mat(0x56677a);
-for(let n=0;n<14;n++){
-  const an=n/14*6.283,m=new THREE.Mesh(peak,rockMat);
-  m.position.set(Math.cos(an)*250,24,Math.sin(an)*225);m.scale.setScalar(.8+(n%3)*.25);m.rotation.y=n;scene.add(m);
+/* Endless parking lot: no walls. The patch follows the car in whole tiles, so it looks fixed */
+const TILE=24,lot=new THREE.Group();scene.add(lot);
+const flat=(w,d,color,x,y,z)=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(w,d),new THREE.MeshBasicMaterial({color}));m.rotation.x=-Math.PI/2;m.position.set(x,y,z);lot.add(m);};
+flat(700,700,0x3d424c,0,-.08,0);
+const coneGeo=new THREE.ConeGeometry(.5,1.4,8),coneMat=mat(0xff7a2f);
+for(let x=-264;x<=264;x+=TILE)for(let z=-264;z<=264;z+=TILE){
+  for(let k=-2;k<=2;k++)flat(.22,7,0xb9bec8,x+k*3.2,-.04,z);     // parking bays
+  flat(13,.22,0xb9bec8,x,-.04,z-3.5);
+  if((x/TILE+z/TILE)%2===0){const c=new THREE.Mesh(coneGeo,coneMat);c.position.set(x+12,.7,z+12);lot.add(c);}
 }
 
 /* Car */
@@ -125,8 +85,8 @@ box(2.2,.6,4,0x5b4bdb,0,.8,0);
 box(1.8,.6,1.8,0x26324a,0,1.4,-.3);
 box(1.9,.12,1.3,0x5b4bdb,0,1.76,-.4);
 box(2.4,.15,.6,0xffe14d,0,1.6,-1.9);
-const wheels=[];
-for(const x of [-1.15,1.15])for(const z of [-1.35,1.35]){const w=box(.45,.8,.9,0x1b1d24,x,.4,z);if(z>0)wheels.push(w);}
+const wheels=[],LOCK=1.0; // angle kit: about 57 degrees of steering lock
+for(const x of [-1.15,1.15])for(const z of [-1.35,1.35]){const w=box(.45,.8,.9,0x1b1d24,x,.4,z);if(z>0){w.position.x=x*1.12;wheels.push(w);}}
 for(const x of [-.7,.7]){box(.5,.2,.1,0xfff6b0,x,.85,2.02);box(.5,.2,.1,0xff3b30,x,.85,-2.02);}
 
 /* Skid marks: ring buffer of quads */
@@ -190,12 +150,12 @@ function input(){
 }
 
 /* Game state */
-let state='menu',time,score,pending,driftT,grace,speedV=new V(),heading,steer=0,throttle=0,yaw=0,slide=0,angle=0,drifting=false,spin=0,liftT=0,lifted=0,camDir=new V(0,0,1),msg='',msgT=0,best=0;
+let state='menu',time,score,pending,driftT,grace,speedV=new V(),heading,steer=0,throttle=0,yaw=0,slide=0,angle=0,drifting=false,spin=0,liftT=0,lifted=0,lockT=0,driftDir=1,camDir=new V(0,0,1),msg='',msgT=0,best=0;
 try{best=+localStorage.getItem('tiltDriftBest')||0;}catch(e){}
 function reset(){
-  steer=throttle=yaw=slide=angle=spin=liftT=lifted=0;drifting=false;time=60;score=pending=driftT=grace=msgT=0;speedV.set(0,0,0);
-  car.position.copy(pts[4]);
-  const t=pts[8].clone().sub(pts[4]);heading=Math.atan2(t.x,t.z);
+  steer=throttle=yaw=slide=angle=spin=liftT=lifted=lockT=0;driftDir=1;drifting=false;time=60;score=pending=driftT=grace=msgT=0;speedV.set(0,0,0);
+  car.position.set(0,0,0);
+  heading=0;car.rotation.y=0;
   skPos.fill(0);skGeo.attributes.position.needsUpdate=true;last=[null,null];
   puffs.forEach(m=>{m.life=0;m.visible=false;});
   camDir.set(Math.sin(heading),0,Math.cos(heading));
@@ -215,18 +175,6 @@ function goFullscreen(){
 }
 if(/iPhone|iPod/.test(navigator.userAgent)&&!navigator.standalone)$('a2hs').classList.remove('hide');
 $('go').onclick=()=>{goFullscreen();play();};
-/* Put the car on the middle of the road, right where it is now. Score and timer keep running */
-function unstick(){
-  if(state!=='play')return;
-  let bi=0,bd=1e9;
-  for(let i=0;i<N;i++){const d=pts[i].distanceToSquared(car.position);if(d<bd){bd=d;bi=i;}}
-  const t=pts[(bi+3)%N].clone().sub(pts[bi]);
-  heading=Math.atan2(t.x,t.z);car.position.copy(pts[bi]);car.rotation.y=heading;
-  speedV.set(0,0,0);yaw=slide=angle=spin=pending=driftT=grace=msgT=0;drifting=false;last=[null,null];
-  camDir.set(Math.sin(heading),0,Math.cos(heading));
-  camera.position.copy(car.position).addScaledVector(camDir,-13).setY(7);
-}
-$('unstick').addEventListener('pointerdown',unstick);
 $('again').onclick=()=>{goFullscreen();play();};
 $('reset').addEventListener('pointerup',goFullscreen);
 $('reset').addEventListener('pointerdown',()=>{if(state==='play')play();});
@@ -240,6 +188,12 @@ function finish(){
 }
 
 /* Physics at a fixed step */
+/* Countersteer (-1 into the turn, +1 full opposite lock) to held drift angle in radians */
+const CURVE=[[-1,2],[0,1.75],[.25,1.15],[.55,.75],[.85,.35],[1,-.25]];
+function curveAt(c){
+  for(let i=1;i<CURVE.length;i++){const [x0,y0]=CURVE[i-1],[x1,y1]=CURVE[i];if(c<=x1)return y0+(y1-y0)*(c-x0)/(x1-x0);}
+  return CURVE[CURVE.length-1][1];
+}
 function step(dt){
   time-=dt;if(time<=0){time=0;finish();return;}
   const {gas,brake,target}=input();
@@ -253,30 +207,38 @@ function step(dt){
   angle=speed>2?Math.atan2(-vs,Math.abs(vf)):0; // + means nose is right of travel
   const a=Math.abs(angle),turn=Math.abs(steer);
 
-  // What breaks the rear loose
+  // What breaks the rear loose: full lock held for a moment (longer when fast), a flick, or brake and turn
   liftT=gas&&!brake?liftT+dt:0;
   if(!gas||brake)lifted=.7;
-  const flick=gas&&liftT<.35&&lifted>0&&turn>.4&&speed>15;
+  const flick=gas&&liftT<.35&&lifted>0&&turn>.5&&speed>18;
   if(gas)lifted=Math.max(0,lifted-dt*2);
-  if(!drifting&&spin<=0&&speed>18&&((gas&&turn>.7)||flick||(brake&&turn>.6))){
-    drifting=true;yaw+=Math.sign(steer)*.35;
+  lockT=gas&&turn>.92&&speed>18?lockT+dt:0;
+  if(!drifting&&spin<=0&&(lockT>(speed>32?.4:.22)||flick||(brake&&turn>.6&&speed>18))){
+    drifting=true;driftDir=Math.sign(steer);yaw+=driftDir*.25;
   }
-  if(drifting&&(speed<10||(a<.1&&(turn<.5||throttle<.3))))drifting=false;
-  slide+=((drifting?1:0)-slide)*(1-Math.exp(-(drifting?4:3)*dt)); // grip never jumps
+  const slideAngle=angle*driftDir;              // + = sliding the way the drift started
+  const counter=-steer*driftDir;                // + = countersteering
+  if(drifting){
+    if(speed<10)drifting=false;
+    else if(slideAngle<-.12){                   // swung past straight: fishtail or settle
+      if(turn>.5&&speed>15){driftDir=-driftDir;}else drifting=false;
+    }else if(slideAngle<.1&&(counter>.5||throttle<.3))drifting=false;
+  }
+  slide+=((drifting?1:0)-slide)*(1-Math.exp(-(drifting?4:2.5)*dt)); // grip never jumps
 
-  // Target rotation rate
-  const G=9-7.75*slide;                         // tire grip
+  // Steering and gas pick an angle; the car eases toward it
+  const G=9-7.55*slide;                         // tire grip
   const low=clamp(speed/14,gas?.35:0,1);
-  const gripYaw=steer*1.65*low*(brake?1.3:1);
-  const dir=a>.08?Math.sign(angle):Math.sign(steer);
-  const into=steer*dir;                        // + into the turn, - countersteer
-  let push=-.9+1.3*throttle+into*(into>0?.4:1.3)+(brake?.3:0);
-  if(into<-.05&&into>-.8)push-=(a-.65)*1.5;    // gentle countersteer assist
-    else if(into>=-.05)push+=a*.35;             // uncaught slides keep building
-  const driftYaw=G*angle+dir*push;
+  const gripYaw=steer*1.65*low*(brake?1.3:1)/(1+Math.max(0,speed-24)*.018); // calmer when fast
+  let goal=0;
+  if(drifting){
+    goal=curveAt(-steer*driftDir)-(1-throttle)*.75+(brake?.15:0);
+  }
+  const rate=clamp((goal-angle*driftDir)*2.4,-1.7,1.3);
+  const driftYaw=G*angle+driftDir*rate;
   let want=gripYaw+(driftYaw-gripYaw)*slide;
 
-  if(drifting&&a>1.45){spin=1.1;drifting=false;pending=driftT=grace=0;msg='Spin out';msgT=1.2;}
+  if(drifting&&a>1.65){spin=1.1;drifting=false;pending=driftT=grace=0;msg='Spin out';msgT=1.2;}
   if(spin>0){spin-=dt;want=Math.sign(yaw)*4*Math.max(spin,0);}
   yaw+=(want-yaw)*(1-Math.exp(-7*dt));         // rotational inertia
   heading-=yaw*dt;
@@ -284,7 +246,7 @@ function step(dt){
   // Engine and brakes act along the nose
   if(gas&&spin<=0)vf+=24*dt;
   const before=Math.hypot(vf,vs);
-  let next=before*Math.exp(-(.55+(spin>0?2.4:0)+.12*Math.sin(Math.min(a,1.5)))*dt);
+  let next=before*Math.exp(-(.55+(spin>0?2.4:0)+.22*Math.sin(Math.min(a,1.5)))*dt);
   if(brake)next=Math.max(0,next-30*dt);
 
   // Grip removes sideways speed and hands most of it back along the nose
@@ -293,24 +255,8 @@ function step(dt){
   speedV.copy(f).multiplyScalar(vf*k).addScaledVector(r,vs*k);
   car.position.addScaledVector(speedV,dt);
   car.rotation.y=heading;
-  wheels.forEach(w=>w.rotation.y=-steer*.55);
+  wheels.forEach(w=>w.rotation.y=-steer*LOCK);
   speed=next;
-
-  /* Walls */
-  let bi=0,bd=1e9;
-  for(let i=0;i<N;i++){const d=pts[i].distanceToSquared(car.position);if(d<bd){bd=d;bi=i;}}
-  const off=car.position.clone().sub(pts[bi]).dot(side[bi]),lim=HALF-1.6;
-  if(Math.abs(off)>lim){
-    const n=side[bi].clone().multiplyScalar(Math.sign(off));
-    car.position.addScaledVector(n,lim-Math.abs(off));
-    const into=speedV.dot(n);
-    if(into>0){
-      speedV.addScaledVector(n,-into*1.3).multiplyScalar(into>6?.6:.98);
-      if(pending>0){msg='Combo lost';msgT=1.2;}
-      pending=driftT=grace=0;drifting=false;yaw*=.4;
-      return;
-    }
-  }
 
   if(a>.22&&speed>12&&vf>0&&spin<=0){
     driftT+=dt;grace=1;
@@ -342,6 +288,7 @@ function frame(now){
   camDir.lerp(look.normalize(),1-Math.exp(-4*dt)).normalize();
   camera.position.lerp(car.position.clone().addScaledVector(camDir,-13).setY(7),1-Math.exp(-8*dt));
   camera.lookAt(car.position.clone().addScaledVector(camDir,6));
+  lot.position.set(Math.round(car.position.x/TILE)*TILE,0,Math.round(car.position.z/TILE)*TILE);
   msgT-=dt;
   $('score').textContent=score;
   $('time').textContent=Math.ceil(time);
