@@ -25,6 +25,7 @@ button{font:800 22px system-ui;padding:12px 40px;border:0;border-radius:8px;back
 .pad.on{background:#ffe14d;color:#26324a}
 #tools{position:fixed;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;gap:10px;white-space:nowrap}
 #tools button{font-size:15px;padding:8px 14px}
+.row{display:flex;gap:10px}
 .hide{display:none!important}
 #rotate{display:none;z-index:5;background:#26324a;font-size:24px}
 @media (orientation:portrait){#rotate{display:flex}}
@@ -33,18 +34,18 @@ button{font:800 22px system-ui;padding:12px 40px;border:0;border-radius:8px;back
 <body>
 <div id="hud"><div id="score">0</div><div id="time">60</div></div>
 <div id="combo"></div>
-<div id="tools"><button id="reset">Restart race</button></div>
+<div id="tools"><button id="reset">Restart race</button><button id="unstick">Car to road</button><button class="maps">Change map</button></div>
 <div id="stick"><div id="knob"></div></div>
 <div id="brake" class="pad">Brake</div><div id="gas" class="pad">Gas</div>
 <div id="start" class="screen">
   <h1>Drifter</h1>
   <p>Left thumb: steer with the joystick. Right thumb: gas and brake.<br>Hold full lock at speed to drift, then countersteer to set the angle.</p>
   <p id="a2hs" class="hide">For full screen on iPhone: tap Share, then “Add to Home Screen”, and open the game from that icon.</p>
-  <button id="go">Start race</button>
+  <div class="row"><button id="mapLot">Parking lot</button><button id="mapHarbor">Harbor circuit</button></div>
 </div>
 <div id="end" class="screen hide">
   <h1 id="final"></h1><p id="best"></p>
-  <button id="again">Restart</button>
+  <div class="row"><button id="again">Restart</button><button class="maps">Change map</button></div>
 </div>
 <div id="rotate" class="screen">Rotate your phone to landscape.<br>If it doesn't turn, switch off rotation lock.</div>
 
@@ -77,6 +78,38 @@ for(let x=-264;x<=264;x+=TILE)for(let z=-264;z<=264;z+=TILE){
   flat(13,.22,0xb9bec8,x,-.04,z-3.5);
   if((x/TILE+z/TILE)%2===0){const c=new THREE.Mesh(coneGeo,coneMat);c.position.set(x+12,.7,z+12);lot.add(c);}
 }
+
+/* Harbor circuit: wide, flowing corners between shipping containers */
+const harbor=new THREE.Group();harbor.visible=false;scene.add(harbor);
+const HALF=12,N=480;
+const pts=new THREE.CatmullRomCurve3([[0,-95],[90,-92],[145,-55],[138,8],[90,38],[78,86],[22,108],[-30,80],[-38,32],[-82,18],[-138,42],[-160,-15],[-122,-80],[-60,-96]].map(p=>new V(p[0],0,p[1])),true,'centripetal').getSpacedPoints(N).slice(0,N);
+for(let k=0;k<40;k++){const o=pts.map(p=>p.clone());pts.forEach((p,i)=>p.multiplyScalar(2).add(o[(i+1)%N]).add(o[(i+N-1)%N]).multiplyScalar(.25));} // ease tight corners
+const side=pts.map((p,i)=>{const t=pts[(i+1)%N].clone().sub(pts[(i+N-1)%N]).normalize();return new V(t.z,0,-t.x);});
+function strip(o1,y1,o2,y2,colorAt){
+  const pos=[],col=[],edge=(i,o,y)=>pts[i%N].clone().addScaledVector(side[i%N],o).setY(y);
+  for(let i=0;i<N;i++){
+    const a=edge(i,o1,y1),b=edge(i,o2,y2),c=edge(i+1,o1,y1),d=edge(i+1,o2,y2),k=new THREE.Color(colorAt(i));
+    for(const v of [a,b,c,b,d,c]){pos.push(v.x,v.y,v.z);col.push(k.r,k.g,k.b);}
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
+  harbor.add(new THREE.Mesh(g,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide})));
+}
+strip(-HALF,0,HALF,0,i=>i<3?0xffffff:0x42464f);
+for(const s of [-HALF,HALF]){strip(s,.02,s*.93,.02,()=>0xf2c14e);strip(s,0,s,1.3,i=>(i>>2)%2?0x26324a:0xf2c14e);}
+function prop(geo,color,x,y,z){const m=new THREE.Mesh(geo,mat(color));m.position.set(x,y,z);harbor.add(m);return m;}
+prop(new THREE.BoxGeometry(400,1,290),0x8a8f96,-5,-.6,5);      // quay
+prop(new THREE.BoxGeometry(900,1,900),0x2b6f8f,0,-2,0);        // water
+const crate=new THREE.BoxGeometry(12,4,5),paints=[0xd9534f,0x3c8dbc,0x4f9d69,0xe08a34,0x7a5ea8];
+for(let n=0,tries=0;n<90&&tries<2000;tries++){
+  const x=Math.random()*370-190,z=Math.random()*260-125;
+  if(pts.some(p=>Math.hypot(p.x-x,p.z-z)<HALF+9))continue;
+  for(let h=0;h<=n%3;h++)prop(crate,paints[(n+h)%5],x,2+h*4,z).rotation.y=(n%2)*Math.PI/2;
+  n++;
+}
+const post=new THREE.BoxGeometry(3,34,3),arm=new THREE.BoxGeometry(44,3,3);
+for(const x of [-150,0,150]){prop(post,0xf25f4c,x,17,143);prop(arm,0xf25f4c,x+14,34,143);} // cranes
 
 /* Car */
 const car=new THREE.Group();scene.add(car);
@@ -152,11 +185,16 @@ function input(){
 /* Game state */
 const was=new V(),now3=new V();let wasH=0;
 let state='menu',time,score,pending,driftT,grace,speedV=new V(),heading,steer=0,throttle=0,yaw=0,slide=0,angle=0,drifting=false,spin=0,liftT=0,lifted=0,lockT=0,driftDir=1,camDir=new V(0,0,1),msg='',msgT=0,best=0;
-try{best=+localStorage.getItem('tiltDriftBest')||0;}catch(e){}
+let map='lot';
+const bestKey=()=>map==='lot'?'tiltDriftBest':'drifterBestHarbor';
+function loadBest(){try{best=+localStorage.getItem(bestKey())||0;}catch(e){best=0;}}
+loadBest();
 function reset(){
   steer=throttle=yaw=slide=angle=spin=liftT=lifted=lockT=0;driftDir=1;drifting=false;time=60;score=pending=driftT=grace=msgT=0;speedV.set(0,0,0);
-  car.position.set(0,0,0);was.set(0,0,0);wasH=0;
-  heading=0;car.rotation.y=0;
+  car.position.set(0,0,0);
+  heading=0;
+  if(map==='harbor'){const t=pts[6].clone().sub(pts[2]);heading=Math.atan2(t.x,t.z);car.position.copy(pts[2]);}
+  car.rotation.y=heading;was.copy(car.position);wasH=heading;
   skPos.fill(0);skGeo.attributes.position.needsUpdate=true;last=[null,null];
   puffs.forEach(m=>{m.life=0;m.visible=false;});
   camDir.set(Math.sin(heading),0,Math.cos(heading));
@@ -175,14 +213,27 @@ function goFullscreen(){
   try{const p=req.call(el,{navigationUI:'hide'});if(p)p.then(lock).catch(()=>{});}catch(e){}
 }
 if(/iPhone|iPod/.test(navigator.userAgent)&&!navigator.standalone)$('a2hs').classList.remove('hide');
-$('go').onclick=()=>{goFullscreen();play();};
+function choose(m){
+  map=m;harbor.visible=m==='harbor';lot.visible=!harbor.visible;$('unstick').classList.toggle('hide',!harbor.visible);
+  loadBest();goFullscreen();play();
+}
+$('mapLot').onclick=()=>choose('lot');
+$('mapHarbor').onclick=()=>choose('harbor');
+document.querySelectorAll('.maps').forEach(b=>b.addEventListener('click',()=>{state='menu';$('end').classList.add('hide');$('start').classList.remove('hide');}));
+$('unstick').addEventListener('pointerdown',()=>{
+  if(state!=='play'||map!=='harbor')return;
+  const i=nearest(),t=pts[(i+4)%N].clone().sub(pts[i]);
+  heading=Math.atan2(t.x,t.z);car.position.copy(pts[i]);was.copy(pts[i]);wasH=heading;car.rotation.y=heading;
+  speedV.set(0,0,0);yaw=slide=angle=spin=pending=driftT=grace=0;drifting=false;last=[null,null];
+  camDir.set(Math.sin(heading),0,Math.cos(heading));
+});
 $('again').onclick=()=>{goFullscreen();play();};
 $('reset').addEventListener('pointerup',goFullscreen);
 $('reset').addEventListener('pointerdown',()=>{if(state==='play')play();});
 function finish(){
   bank();state='over';
   const record=score>best;
-  if(record){best=score;try{localStorage.setItem('tiltDriftBest',best);}catch(e){}}
+  if(record){best=score;try{localStorage.setItem(bestKey(),best);}catch(e){}}
   $('final').textContent='Score '+score;
   $('best').textContent=record?'New best score!':'Best score '+best;
   $('end').classList.remove('hide');
@@ -194,6 +245,11 @@ const CURVE=[[-1,2],[0,1.75],[.25,1.15],[.55,.75],[.85,.35],[1,-.25]];
 function curveAt(c){
   for(let i=1;i<CURVE.length;i++){const [x0,y0]=CURVE[i-1],[x1,y1]=CURVE[i];if(c<=x1)return y0+(y1-y0)*(c-x0)/(x1-x0);}
   return CURVE[CURVE.length-1][1];
+}
+function nearest(){
+  let bi=0,bd=1e9;
+  for(let i=0;i<N;i++){const d=pts[i].distanceToSquared(car.position);if(d<bd){bd=d;bi=i;}}
+  return bi;
 }
 function step(dt){
   time-=dt;if(time<=0){time=0;finish();return;}
@@ -260,7 +316,21 @@ function step(dt){
   wheels.forEach(w=>w.rotation.y=-steer*LOCK);
   speed=next;
 
-  if(a>.22&&speed>12&&vf>0&&spin<=0){
+  let hit=false;
+  if(map==='harbor'){
+    const bi=nearest(),off=car.position.clone().sub(pts[bi]).dot(side[bi]),lim=HALF-1.6;
+    if(Math.abs(off)>lim){
+      const n=side[bi].clone().multiplyScalar(Math.sign(off)),into=speedV.dot(n);
+      car.position.addScaledVector(n,lim-Math.abs(off));
+      if(into>0){
+        speedV.addScaledVector(n,-into*1.3).multiplyScalar(into>6?.6:.98);
+        if(pending>0){msg='Combo lost';msgT=1.2;}
+        pending=driftT=grace=0;drifting=false;yaw*=.4;hit=true;
+      }
+    }
+  }
+
+  if(!hit&&a>.22&&speed>12&&vf>0&&spin<=0){
     driftT+=dt;grace=1;
     pending+=speed*Math.min(a,1)*dt*9;
     [-1.1,1.1].forEach((x,k)=>{
